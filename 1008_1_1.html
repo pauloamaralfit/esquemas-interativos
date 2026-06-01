@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Laboratório de Sinais: Analógico vs Digital</title>
+    <style>
+        :root {
+            --bg-color: #1e1e2e;
+            --panel-bg: #282a36;
+            --text-color: #f8f8f2;
+            --analog-color: #ff79c6;
+            --digital-color: #50fa7b;
+            --accent-color: #bd93f9;
+        }
+
+        body {
+            margin: 0;
+            padding: 20px;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 800px;
+            background-color: var(--panel-bg);
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+
+        h2 {
+            text-align: center;
+            margin-top: 0;
+            font-weight: 600;
+        }
+
+        .controls {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin-bottom: 30px;
+            padding: 15px;
+            background: rgba(0,0,0,0.2);
+            border-radius: 8px;
+        }
+
+        input[type=range] {
+            width: 80%;
+            margin: 15px 0;
+            cursor: pointer;
+        }
+
+        .signal-container {
+            margin-bottom: 30px;
+            position: relative;
+        }
+
+        .signal-header {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 10px;
+            font-weight: bold;
+        }
+
+        .analog-title { color: var(--analog-color); }
+        .digital-title { color: var(--digital-color); }
+
+        .reading-box {
+            background: #000;
+            padding: 5px 12px;
+            border-radius: 6px;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 1.1em;
+            border: 1px solid #444;
+        }
+
+        svg {
+            width: 100%;
+            height: 150px;
+            background-color: #000;
+            border-radius: 8px;
+            border: 1px solid #444;
+        }
+
+        .threshold-line {
+            stroke: rgba(255, 255, 255, 0.3);
+            stroke-width: 1;
+            stroke-dasharray: 5, 5;
+        }
+
+        .read-line {
+            stroke: var(--accent-color);
+            stroke-width: 2;
+            stroke-dasharray: 4, 4;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h2>Laboratório de Tolerância a Ruídos (EMI)</h2>
+        
+        <div class="controls">
+            <label for="noiseSlider"><strong>Injetar Ruído Eletromagnético: <span id="noiseValue">0</span>%</strong></label>
+            <input type="range" id="noiseSlider" min="0" max="100" value="0">
+            <small>Observe como o ruído afeta a interpretação do sinal na linha de leitura vertical.</small>
+        </div>
+
+        <div class="signal-container">
+            <div class="signal-header analog-title">
+                <span>Sinal Analógico (Ex: Sensor de Vibração)</span>
+                <span class="reading-box" id="analogReading">0.00 V</span>
+            </div>
+            <svg id="analogSvg" viewBox="0 0 800 150">
+                <path id="analogPath" fill="none" stroke="var(--analog-color)" stroke-width="2"></path>
+                <line x1="400" y1="0" x2="400" y2="150" class="read-line"></line>
+            </svg>
+        </div>
+
+        <div class="signal-container">
+            <div class="signal-header digital-title">
+                <span>Sinal Digital (Ex: Barramento de Dados)</span>
+                <span class="reading-box" id="digitalReading">LOW (0)</span>
+            </div>
+            <svg id="digitalSvg" viewBox="0 0 800 150">
+                <line x1="0" y1="75" x2="800" y2="75" class="threshold-line"></line>
+                <text x="10" y="70" fill="rgba(255,255,255,0.5)" font-size="12">Limiar Lógico (Threshold)</text>
+                
+                <path id="digitalPath" fill="none" stroke="var(--digital-color)" stroke-width="2"></path>
+                <line x1="400" y1="0" x2="400" y2="150" class="read-line"></line>
+            </svg>
+        </div>
+    </div>
+
+    <script>
+        const noiseSlider = document.getElementById('noiseSlider');
+        const noiseValueLabel = document.getElementById('noiseValue');
+        
+        const analogPath = document.getElementById('analogPath');
+        const digitalPath = document.getElementById('digitalPath');
+        
+        const analogReading = document.getElementById('analogReading');
+        const digitalReading = document.getElementById('digitalReading');
+
+        // Configurações do sinal
+        const width = 800;
+        const height = 150;
+        const baseline = height / 2;
+        const amplitude = 50; 
+        const frequency = 0.02;
+        let timeOffset = 0;
+
+        function animate() {
+            const noiseLevel = parseInt(noiseSlider.value);
+            noiseValueLabel.innerText = noiseLevel;
+            
+            // Fator multiplicador de ruído
+            const maxNoiseAmplitude = (noiseLevel / 100) * 60; 
+
+            let dAnalog = `M 0 ${baseline}`;
+            let dDigital = `M 0 ${baseline}`;
+
+            let currentAnalogRead = 0;
+            let currentDigitalRawRead = 0;
+
+            // Gera os pontos SVG iterando na largura do eixo X
+            for (let x = 0; x <= width; x += 2) {
+                // Onda base
+                const angle = (x + timeOffset) * frequency;
+                const pureAnalog = Math.sin(angle);
+                
+                // Transforma senoide em onda quadrada para o digital
+                const pureDigital = pureAnalog > 0 ? 1 : -1; 
+                
+                // Gera o ruído aleatório
+                const noise = (Math.random() - 0.5) * 2 * maxNoiseAmplitude;
+
+                // Calcula a posição Y (invertida no SVG, 0 é o topo)
+                const yAnalog = baseline - (pureAnalog * amplitude) - noise;
+                const yDigital = baseline - (pureDigital * amplitude) - noise;
+
+                dAnalog += ` L ${x} ${yAnalog}`;
+                dDigital += ` L ${x} ${yDigital}`;
+
+                // Captura a leitura no centro da tela (x = 400)
+                if (x === 400) {
+                    currentAnalogRead = pureAnalog * 5 + (noise / amplitude * 5); // Simula escala de 5V
+                    currentDigitalRawRead = yDigital;
+                }
+            }
+
+            // Atualiza os caminhos SVG
+            analogPath.setAttribute('d', dAnalog);
+            digitalPath.setAttribute('d', dDigital);
+
+            // Atualiza o display analógico (mostra a flutuação caótica)
+            analogReading.innerText = `${Math.max(-5, Math.min(5, currentAnalogRead)).toFixed(2)} V`;
+
+            // Lógica de interpretação do ADC / Porta Lógica para o Digital
+            // Se o sinal recebido estiver acima do meio da tela (baseline), considera HIGH
+            if (currentDigitalRawRead < baseline) {
+                digitalReading.innerText = "HIGH (1)";
+                digitalReading.style.color = "var(--digital-color)";
+            } else {
+                digitalReading.innerText = "LOW  (0)";
+                digitalReading.style.color = "#ff5555";
+            }
+
+            // Move a onda no tempo
+            timeOffset -= 2; 
+
+            // Chama o próximo frame
+            requestAnimationFrame(animate);
+        }
+
+        // Inicia a animação
+        animate();
+    </script>
+</body>
+</html>
