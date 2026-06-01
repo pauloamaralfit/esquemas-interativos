@@ -15,13 +15,12 @@
             --grid-color: #dee2e6;
         }
 
-        /* Reset severo para evitar qualquer rolagem */
         html, body {
             margin: 0;
             padding: 0;
             width: 100vw;
-            height: 100vh;
-            overflow: hidden; /* Corta qualquer barra de rolagem */
+            height: 100dvh;
+            overflow: hidden;
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
             background-color: var(--bg-color);
             color: var(--text-color);
@@ -95,13 +94,13 @@
             width: 14px;
             height: 14px;
             border-radius: 3px;
+            flex-shrink: 0;
         }
 
-        /* O SVG agora ocupa todo o espaço restante dinamicamente */
         .svg-wrapper {
             flex-grow: 1;
             width: 100%;
-            min-height: 0; /* Essencial para o flexbox não estourar a altura */
+            min-height: 0;
             border: 1px solid #ced4da;
             box-sizing: border-box;
             background-color: #fff;
@@ -124,6 +123,30 @@
             stroke: #495057;
             stroke-width: 1.5;
         }
+
+        @media (max-width: 600px) {
+            .container {
+                padding: 10px;
+            }
+            
+            h2 {
+                font-size: 1.1em;
+                margin-bottom: 10px;
+            }
+
+            .controls {
+                grid-template-columns: 1fr;
+                gap: 12px;
+                padding: 10px;
+                margin-bottom: 10px;
+            }
+
+            .legend {
+                gap: 10px;
+                font-size: 0.75em;
+                margin-bottom: 8px;
+            }
+        }
     </style>
 </head>
 <body>
@@ -133,21 +156,21 @@
         
         <div class="controls">
             <div class="control-group">
-                <label for="sampleRate">Pontos de Amostragem (Sample Rate): <span id="sampleVal">15</span> pontos</label>
+                <label for="sampleRate">Pontos de Amostragem: <span id="sampleVal">15</span></label>
                 <input type="range" id="sampleRate" min="5" max="60" value="15">
             </div>
             <div class="control-group">
-                <label for="quantLevels">Níveis de Quantização (Resolução): <span id="quantVal">8</span> níveis</label>
+                <label for="quantLevels">Níveis de Quantização: <span id="quantVal">8</span></label>
                 <input type="range" id="quantLevels" min="2" max="32" value="8" step="2">
             </div>
         </div>
 
         <div class="legend">
             <div class="legend-item">
-                <div class="color-box" style="background: var(--analog-color);"></div> Sinal Analógico
+                <div class="color-box" style="background: var(--analog-color);"></div> Senóide
             </div>
             <div class="legend-item">
-                <div class="color-box" style="background: var(--digital-color);"></div> Sinal Digital (Quantizado)
+                <div class="color-box" style="background: var(--digital-color);"></div> Digital
             </div>
             <div class="legend-item">
                 <div class="color-box" style="background: var(--sample-color); border-radius: 50%;"></div> Amostras
@@ -179,33 +202,32 @@
         const gridGroup = document.getElementById('grid');
         const centerAxis = document.getElementById('centerAxis');
 
-        // Variáveis dinâmicas de dimensão
         let width = 0;
         let height = 0;
         let baseline = 0;
         let maxAmplitude = 0;
+        
+        // Variáveis de animação
+        let phase = 0;
+        const speed = 0.03; // Controla a velocidade de deslocamento da onda
 
-        // Função geradora do sinal analógico
         function getAnalogValueAt(x) {
-            const t = (x / width) * 12;
-            const val = Math.sin(t) * Math.cos(t * 0.4) + 0.3 * Math.sin(t * 2);
-            return Math.max(-1, Math.min(1, val * 1.2));
+            const cycles = 2.5; 
+            // Adicionada a variável 'phase' para criar o movimento ao longo do tempo
+            const angle = (x / width) * (cycles * 2 * Math.PI) - phase;
+            return Math.sin(angle);
         }
 
         function updateDimensions() {
-            // Captura o tamanho exato da div wrapper disponível na tela
             const rect = svgWrapper.getBoundingClientRect();
             width = rect.width;
             height = rect.height;
             baseline = height / 2;
             
-            // Deixa uma margem de 10% no topo e embaixo para a onda não bater na borda
             maxAmplitude = (height / 2) * 0.9; 
 
-            // Atualiza a ViewBox do SVG
             chartSvg.setAttribute('viewBox', `0 0 ${width} ${height}`);
             
-            // Atualiza a linha central
             centerAxis.setAttribute('x1', '0');
             centerAxis.setAttribute('y1', baseline);
             centerAxis.setAttribute('x2', width);
@@ -214,7 +236,6 @@
 
         function drawGrid() {
             let gridHTML = '';
-            // Desenha linhas respeitando o tamanho dinâmico (espaçamento de 50px aproximado)
             for (let x = 0; x <= width; x += 50) {
                 gridHTML += `<line x1="${x}" y1="0" x2="${x}" y2="${height}" class="grid-line"></line>`;
             }
@@ -225,7 +246,6 @@
         }
 
         function render() {
-            // Se a largura for 0 (display none, por exemplo), aborta
             if (width === 0) return; 
 
             const numSamples = parseInt(sampleSlider.value);
@@ -235,8 +255,9 @@
             quantValLabel.innerText = numLevels;
 
             // 1. Desenhar Sinal Analógico
+            // Pula de 2 em 2 pixels para otimizar o desempenho do Path em telas grandes
             let dAnalog = `M 0 ${baseline - getAnalogValueAt(0) * maxAmplitude}`;
-            for (let x = 1; x <= width; x++) {
+            for (let x = 2; x <= width; x += 2) {
                 const y = baseline - (getAnalogValueAt(x) * maxAmplitude);
                 dAnalog += ` L ${x} ${y}`;
             }
@@ -265,31 +286,34 @@
                     dDigital += ` L ${x} ${yQuantized}`;
                 }
 
-                pointsHTML += `<circle cx="${x}" cy="${yRaw}" r="5" fill="var(--sample-color)"></circle>`;
+                pointsHTML += `<circle cx="${x}" cy="${yRaw}" r="4" fill="var(--sample-color)"></circle>`;
             }
 
-            // Estende a última linha até a borda direita
             dDigital += ` L ${width} ${dDigital.split(' ').pop()}`;
 
             digitalPath.setAttribute('d', dDigital);
             samplePointsGroup.innerHTML = pointsHTML;
         }
 
-        function handleResizeAndRender() {
-            updateDimensions();
-            drawGrid();
-            render();
+        // Loop principal de animação
+        function animate() {
+            phase -= speed; // Atualiza a fase da onda
+            render();       // Redesenha a onda na nova posição
+            requestAnimationFrame(animate); // Solicita o próximo quadro
         }
 
-        // Listeners para controles
-        sampleSlider.addEventListener('input', render);
-        quantSlider.addEventListener('input', render);
+        function handleResize() {
+            updateDimensions();
+            drawGrid();
+        }
 
-        // Recalcula o gráfico caso a janela mude de tamanho
-        window.addEventListener('resize', handleResizeAndRender);
+        window.addEventListener('resize', handleResize);
 
-        // Renderização inicial
-        handleResizeAndRender();
+        // Inicializa o layout
+        handleResize();
+        
+        // Inicia o motor da animação
+        animate();
     </script>
 </body>
 </html>
